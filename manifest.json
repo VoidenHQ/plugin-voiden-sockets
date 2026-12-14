@@ -2,7 +2,7 @@
   "id": "voiden-sockets-grpcs",
   "name": "Sockets & gRPC APIs",
   "description": "Voiden Sockets provide comprehensive support for WebSocket (WSS) and gRPC communication with unary, server streaming, client streaming, and bidirectional streaming patterns",
-  "version": "1.1.9",
+  "version": "1.1.10",
   "voidenVersion": ">=2.3.3",
   "author": "Voiden Team",
   "priority": 20,

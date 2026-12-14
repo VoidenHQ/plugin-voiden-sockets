@@ -1,5 +1,15 @@
 [
   {
+    "version": "v1.1.10",
+    "date": "14/12/2026",
+    "title": "Stream Header in Narrow Panels",
+    "changes": {
+      "Fixed": [
+        "Export and the other stream actions stay visible in a narrow panel"
+      ]
+    }
+  },
+  {
     "version": "v1.1.9",
     "date": "12/10/2026",
     "title": "AI-Authored gRPC & WebSocket Fixes",
