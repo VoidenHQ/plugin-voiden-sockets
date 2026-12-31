@@ -110,9 +110,35 @@ attrs:
 | `client_streaming` | Stream of requests → single response |
 | `bidirectional_streaming` | Stream of requests → stream of responses |
 
-### Headless execution is connectivity-only, not a real call
+### gRPC Message, Metadata and Headless Runs
 
-Running a `socket-request` gRPC block headlessly (`run_request`, `voiden-runner`) only verifies the channel reaches `READY` state — it does **not** invoke the selected method or send any message, and there is currently no `.void` field anywhere that carries a custom request body through to a headless gRPC call. To actually invoke a method with a real request body and see a real response, open the file in the app and send it interactively — that's what populates a `grpc-messages-node` with genuine data. Don't try to pre-author the "request" for a headless run; there's nowhere for it to go yet.
+The request message is a `json_body` block in the same section, and metadata is a `headers-table`. Both the app and headless runs (`run_request`, `voiden-runner`) read them. Use the field names exactly as the `.proto` file spells them (`user_id`, not `userId`): an unknown field is ignored, not reported.
+
+```yaml
+---
+type: json_body
+attrs:
+  uid: "uid"
+  contentType: json
+  body: |-
+    { "user_id": "42" }
+---
+```
+
+- **No `json_body`** sends an empty message.
+- **Client and bidirectional streaming (headless):** write a JSON list; each item is sent as one message, then the stream is closed.
+- **`int64` in the response** is a string, and **`bytes`** are base64 text in both directions.
+
+A headless run calls the selected method when the block has a `filePath`, `selectedService` and `selectedMethod`. Assertions then see:
+
+| Field | Value |
+|-------|-------|
+| `status` | The gRPC code: `0` is success, `5` is NOT_FOUND. **Not** an HTTP code, so never assert `200` |
+| `statusText` | `OK`, `NOT_FOUND`, … |
+| `body` | The decoded message, or a list of messages when the method streams its response (`body[0].id`) |
+| `headers.x` | Response metadata and trailers, plus `headers.grpc-status` and `headers.grpc-message` |
+
+Without a proto, service or method, or with a runner older than this feature, only the connection is checked and the result has status `200`.
 
 ### Complete WebSocket Example
 
@@ -149,7 +175,7 @@ No `messages-node` follows it — connecting from the app opens the message stre
 
 ### Complete gRPC Example
 
-A `grpc-messages-node` is deliberately **not** included below — see "gRPC Call Record" above: it's a recorded result the app generates after a real run, not something to author here. This is the complete, correct shape for authoring a gRPC request from scratch; running it (`run_request`) verifies the channel connects, and sending it interactively from the app UI is what actually invokes `GetUser` and records the response.
+A `grpc-messages-node` is deliberately **not** included below — see "gRPC Call Record" above: it's a recorded result the app generates after a real run, not something to author here. This is the complete, correct shape for authoring a gRPC request from scratch; running it (`run_request`) or sending it from the app calls `GetUser`.
 
 ```void
 ---
@@ -177,5 +203,16 @@ content:
       selectedService: "UserService"
       selectedMethod: "GetUser"
       callType: "unary"
+---
+```
+
+```void
+---
+type: json_body
+attrs:
+  uid: "j1son23-e5f6-7890-abcd-ef1234567890"
+  contentType: json
+  body: |-
+    { "id": "42" }
 ---
 ```
