@@ -14,6 +14,26 @@ import type { RunnerFactory, RunnerContext, Block, CliRequestState } from '@void
 
 type RestApiRequestState = CliRequestState
 
+type HeaderRow = { key: string; value: string; enabled: boolean; omitIfUnresolved: boolean }
+
+/** The enabled rows of a headers table: tableRow/tableCell nodes, or the compact `rows` older runners pass. */
+function headerRows(block: any): HeaderRow[] {
+  const cellText = (cell: any) => cell?.content?.[0]?.content?.[0]?.text
+  return (Array.isArray(block?.content) ? block.content : [])
+    .filter((child: any) => child.type === 'table')
+    .flatMap((table: any) => Array.isArray(table.content)
+      ? table.content.map((r: any) => ({ attrs: r.attrs, row: (r.content ?? []).map(cellText) }))
+      : table.rows ?? [])
+    .filter((r: any) => !r.attrs?.disabled && Array.isArray(r.row))
+    .map((r: any) => ({
+      key:              String(r.row[0] ?? '').trim(),
+      value:            String(r.row[1] ?? '').trim(),
+      enabled:          true,
+      omitIfUnresolved: r.attrs?.omitIfUnresolved === true,
+    }))
+    .filter((h: HeaderRow) => h.key)
+}
+
 export function buildRequest(blocks: Block[]): RestApiRequestState | null {
   const socketBlock = blocks.find((b: any) => b.type === 'socket-request')
   if (!socketBlock) return null
@@ -27,34 +47,21 @@ export function buildRequest(blocks: Block[]): RestApiRequestState | null {
   }
   if (!url) return null
 
+  const protoBlock = (socketBlock.content as any[] | undefined)?.find?.((n: any) => n.type === 'proto')
+
   const lower = url.toLowerCase()
   let protocol = 'ws'
   if      (lower.startsWith('wss://'))  protocol = 'wss'
   else if (lower.startsWith('ws://'))   protocol = 'ws'
   else if (lower.startsWith('grpcs://')) protocol = 'grpcs'
   else if (lower.startsWith('grpc://')) protocol = 'grpc'
+  // {{HOST}} hides the scheme until the variable is filled in; only gRPC blocks have a proto.
+  else if (protoBlock)                  protocol = 'grpc'
 
-  const headersBlock = blocks.find((b: any) => b.type === 'headers-table')
-  const headers: Array<{ key: string; value: string; enabled: boolean }> = []
-  if (headersBlock && Array.isArray(headersBlock.content)) {
-    for (const child of headersBlock.content as any[]) {
-      if (child.type === 'table' && Array.isArray(child.rows)) {
-        for (const r of child.rows) {
-          if (!r.attrs?.disabled && Array.isArray(r.row) && r.row[0]) {
-            headers.push({
-              key:     String(r.row[0]).trim(),
-              value:   String(r.row[1] ?? '').trim(),
-              enabled: true,
-            })
-          }
-        }
-      }
-    }
-  }
+  const headers = headerRows(blocks.find((b: any) => b.type === 'headers-table'))
 
   // gRPC metadata — stored in requestState.grpc so executeSecureRequest can
   // pass them directly to executeGrpc (which reads requestState.grpc, not metadata).
-  const protoBlock = (socketBlock.content as any[] | undefined)?.find?.((n: any) => n.type === 'proto')
   const grpc: Record<string, any> = {}
   if (protoBlock?.attrs) {
     const a = protoBlock.attrs
@@ -71,6 +78,14 @@ export function buildRequest(blocks: Block[]): RestApiRequestState | null {
     if (a.callType)      grpc.callType      = a.callType
   }
 
+  // The message is the document's JSON body, as in the app. `payload` tells the runner
+  // that it is passed on: without it, only the connection is checked.
+  let body: string | undefined
+  if (protocol === 'grpc' || protocol === 'grpcs') {
+    body = String((blocks as any[]).find(b => b.type === 'json_body')?.attrs?.body ?? '')
+    if (protoBlock?.attrs) grpc.payload = body
+  }
+
   return {
     // Use the protocol as the "method" so CLI output shows WSS/WS/GRPC/GRPCS.
     method:      protocol.toUpperCase(),
@@ -78,6 +93,7 @@ export function buildRequest(blocks: Block[]): RestApiRequestState | null {
     headers,
     queryParams: [],
     pathParams:  [],
+    body,
     grpc:        Object.keys(grpc).length ? grpc : undefined,
     metadata:    { protocol },
   } as any
